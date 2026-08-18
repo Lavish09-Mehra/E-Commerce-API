@@ -43,8 +43,37 @@ router.post('/api/store', VerifyToken, requireAdmin, async (req, res) => {
 
 router.get('/api/explore', VerifyToken, async (req, res) => {
     try {
-        const stock = await Stock.find().sort({ createdAt: -1 });
-        res.json(stock);
+        const { search, category, page = 1, limit = 20, inStock } = req.query;
+        const query = {};
+
+        if (search) {
+            query.$or = [
+                { productName: { $regex: search, $options: 'i' } },
+                { description: { $regex: search, $options: 'i' } }
+            ];
+        }
+        if (category) {
+            query.category = category;
+        }
+        if (inStock !== undefined) {
+            query.InStock = inStock === 'true';
+        }
+
+        const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
+        const limitNumber = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
+
+        const total = await Stock.countDocuments(query);
+        const stock = await Stock.find(query)
+            .sort({ createdAt: -1 })
+            .skip((pageNumber - 1) * limitNumber)
+            .limit(limitNumber);
+
+        res.json({
+            items: stock,
+            total,
+            page: pageNumber,
+            totalPages: Math.ceil(total / limitNumber)
+        });
     }
     catch (err) {
         res.status(404).json({ message: 'Aww.. Nothing found', error: err.message });
