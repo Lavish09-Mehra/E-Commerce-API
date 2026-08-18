@@ -1,30 +1,10 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 
 import { Stock } from '../Database/ecomm.js';
 import { Register } from '../Database/users.js';
+import { VerifyToken } from '../Middleware/auth.js';
 
 const router = express.Router();
-
-const VerifyToken = (req, res, next) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ message: 'Token missing or invalid' });
-    }
-
-    const token = authHeader.split(' ')[1];
-    if (!token) {
-        return res.status(401).json({ message: 'Token missing or invalid' });
-    }
-
-    try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = decoded;
-        next();
-    } catch (err) {
-        return res.status(401).json({ message: 'Invalid token or token expired' });
-    }
-};
 
 router.get('/api/health', (req, res) => {
     res.status(200).json({
