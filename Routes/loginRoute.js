@@ -84,7 +84,7 @@ Loginroute.post('/api/login', async(req, res) => {
 //signup Route 
 Loginroute.post('/api/signup', async(req, res) => {
     try{
-        const {username, email, password, role} = req.body;
+        const {username, email, password} = req.body;
 
         //if user didn't type any field it shows to fill instead of crash 
         if (!username || !email || !password) {
@@ -105,8 +105,7 @@ Loginroute.post('/api/signup', async(req, res) => {
         const user = new Register({
             username,
             email,
-            password: hashedPass,
-            role
+            password: hashedPass
         })
         const result = await user.save();
         res.json({message: 'you signed up.. succesfully', user: result});
