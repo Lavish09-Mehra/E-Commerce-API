@@ -23,8 +23,9 @@ const ProductSchema = new mongoose.Schema({
         required: true
     },
     quantity: {
-        type: String,
-        required: true
+        type: Number,
+        required: true,
+        min: 0
     },
     InStock: {
         type: Boolean,

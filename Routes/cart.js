@@ -1,52 +1,15 @@
-//Cart System => some of the cart features made Via ChatGPT and Rest of the Files are purely handwritten and Self-taught Code 
-//Just Give a star if you see this repo useful 
-
 import express from 'express';
-import mongoose from 'mongoose';
-import jwt from 'jsonwebtoken';
 
 import { Stock } from '../Database/ecomm.js';
-import { Register } from '../Database/users.js';
 import { Cart } from '../Database/cartDB.js';
+import { Order } from '../Database/order.js';
+import { VerifyToken, requireRole } from '../Middleware/auth.js';
 
 const router = express.Router();
 
-// Verify JWT token and set req.user with decoded payload.
-const VerifyToken = (req, res, next) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ message: 'Token missing or invalid' });
-    }
+const requireCustomer = requireRole('customer');
 
-    const token = authHeader.split(' ')[1];
-    if (!token) {
-        return res.status(401).json({ message: 'Token missing or invalid' });
-    }
-
-    try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = decoded;
-        next();
-    } catch (err) {
-        return res.status(401).json({ message: 'Invalid token or token expired' });
-    }
-};
-
-// Only customers can use cart endpoints in this file.
-const requireCustomer = (req, res, next) => {
-    if (!req.user || req.user.role !== 'customer') {
-        return res.status(403).json({ message: 'Only customers can access cart actions' });
-    }
-    next();
-};
-
-// Admin-only helper route example.
-const requireAdmin = (req, res, next) => {
-    if (!req.user || req.user.role !== 'admin') {
-        return res.status(403).json({ message: 'Only admins can access this endpoint' });
-    }
-    next();
-};
+const requireAdmin = requireRole('admin');
 
 // Calculate the cart total from items.
 const calculateCartTotal = (items) => {
@@ -167,7 +130,7 @@ router.delete('/api/cart/remove/:productId', VerifyToken, requireCustomer, async
     }
 });
 
-// Checkout cart: mark as checked out and leave a record.
+// Checkout cart: create an order, decrement stock, and mark the cart as checked out.
 router.post('/api/cart/checkout', VerifyToken, requireCustomer, async (req, res) => {
     try {
         const cart = await Cart.findOne({ user: req.user.id, status: 'active' }).populate('items.product');
@@ -175,12 +138,83 @@ router.post('/api/cart/checkout', VerifyToken, requireCustomer, async (req, res)
             return res.status(400).json({ message: 'Cart is empty' });
         }
 
+        for (const item of cart.items) {
+            if (!item.product) {
+                return res.status(400).json({ message: `Product ${item.productName} is no longer available` });
+            }
+            if (item.product.quantity < item.quantity) {
+                return res.status(400).json({ message: `Insufficient stock for ${item.productName}` });
+            }
+        }
+
+        for (const item of cart.items) {
+            item.product.quantity -= item.quantity;
+            await item.product.save();
+        }
+
+        const order = new Order({
+            user: req.user.id,
+            items: cart.items.map((item) => ({
+                product: item.product._id,
+                productName: item.productName,
+                price: item.price,
+                quantity: item.quantity,
+                subtotal: item.subtotal
+            })),
+            total: cart.total
+        });
+        await order.save();
+
         cart.status = 'checked_out';
         await cart.save();
 
-        return res.json({ message: 'Checkout completed', order: { total: cart.total, items: cart.items } });
+        return res.json({ message: 'Checkout completed', order });
     } catch (err) {
         return res.status(500).json({ message: 'Unable to complete checkout', error: err.message });
+    }
+});
+
+// Customer's order history.
+router.get('/api/orders', VerifyToken, requireCustomer, async (req, res) => {
+    try {
+        const orders = await Order.find({ user: req.user.id }).sort({ createdAt: -1 });
+        return res.json({ orders });
+    } catch (err) {
+        return res.status(500).json({ message: 'Unable to load orders', error: err.message });
+    }
+});
+
+// Admin can view all orders.
+router.get('/api/orders/admin/all', VerifyToken, requireAdmin, async (req, res) => {
+    try {
+        const orders = await Order.find()
+            .populate('user', 'username email')
+            .sort({ createdAt: -1 });
+        return res.json({ orders });
+    } catch (err) {
+        return res.status(500).json({ message: 'Unable to load orders', error: err.message });
+    }
+});
+
+// Admin can update an order status.
+router.put('/api/orders/:orderId/status', VerifyToken, requireAdmin, async (req, res) => {
+    const { status } = req.body;
+    if (!['pending', 'shipped', 'delivered', 'cancelled'].includes(status)) {
+        return res.status(400).json({ message: 'Invalid order status' });
+    }
+
+    try {
+        const order = await Order.findByIdAndUpdate(
+            req.params.orderId,
+            { status },
+            { new: true, runValidators: true }
+        );
+        if (!order) {
+            return res.status(404).json({ message: 'Order not found' });
+        }
+        return res.json({ message: 'Order status updated', order });
+    } catch (err) {
+        return res.status(500).json({ message: 'Unable to update order', error: err.message });
     }
 });
 

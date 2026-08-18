@@ -3,44 +3,9 @@ const Loginroute = express.Router();
 
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
+import { body, validationResult } from 'express-validator';
 
 import { Register } from '../Database/users.js';
-
-//middleware
-const requireRole = (requiredRole) => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ message: 'Not authenticated' });
-    }
-    if (req.user.role !== requiredRole) {
-      return res.status(403).json({ message: 'Access denied' });
-    }
-    next();
-  };
-};
-
-//Read token from Authorization 
-const VerifyToken = (req, res, next) => {
-    const authHeader = req.headers.authorization
-
-    if(!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ message: 'Token missing..' })
-    }
-
-    //verify the token 
-    const token = authHeader.split(' ')[1];
-    if (!token) {
-        return res.status(401).json({ message: 'Token missing..' });
-  }
-    try{
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = decoded;
-        next();
-    }
-    catch(err){
-        return res.status(401).json({ message: 'oops.. you are not Authorized person' });
-    }
-}
 
 //login check up if user exits ot not 
 Loginroute.post('/api/login', async(req, res) => {
@@ -82,9 +47,20 @@ Loginroute.post('/api/login', async(req, res) => {
 });
 
 //signup Route 
-Loginroute.post('/api/signup', async(req, res) => {
+Loginroute.post('/api/signup',
+    [
+        body('username').isString().isLength({ min: 3 }).withMessage('Username must be at least 3 characters'),
+        body('email').isEmail().withMessage('A valid email is required'),
+        body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
+    ],
+    async (req, res) => {
     try{
-        const {username, email, password, role} = req.body;
+        const {username, email, password} = req.body;
+
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ message: errors.array()[0].msg });
+        }
 
         //if user didn't type any field it shows to fill instead of crash 
         if (!username || !email || !password) {
@@ -105,8 +81,7 @@ Loginroute.post('/api/signup', async(req, res) => {
         const user = new Register({
             username,
             email,
-            password: hashedPass,
-            role
+            password: hashedPass
         })
         const result = await user.save();
         res.json({message: 'you signed up.. succesfully', user: result});
@@ -120,9 +95,12 @@ Loginroute.post('/api/signup', async(req, res) => {
 });
 
 //forgot password route
-Loginroute.put('/api/user/forgot-password', VerifyToken ,async(req, res) => {
+Loginroute.put('/api/user/forgot-password', async(req, res) => {
     try{
         const { username, email, NewPassword } = req.body
+        if (!username || !email || !NewPassword) {
+            return res.status(400).json({ message: 'username, email and NewPassword are required' });
+        }
         const user = await Register.findOne({ username, email});
         if(!user){
             return res.status(404).json({
