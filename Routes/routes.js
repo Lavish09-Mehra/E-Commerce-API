@@ -39,6 +39,7 @@ router.post('/api/store', VerifyToken ,async(req, res) => {
         price, quantity, InStock } = req.body 
     
     const stock = new Stock({
+        user: req.user.id,
         productName, description, category,
         price, quantity, InStock
     })
