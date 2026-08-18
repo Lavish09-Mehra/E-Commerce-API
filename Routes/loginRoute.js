@@ -3,6 +3,7 @@ const Loginroute = express.Router();
 
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
+import { body, validationResult } from 'express-validator';
 
 import { Register } from '../Database/users.js';
 
@@ -46,9 +47,20 @@ Loginroute.post('/api/login', async(req, res) => {
 });
 
 //signup Route 
-Loginroute.post('/api/signup', async(req, res) => {
+Loginroute.post('/api/signup',
+    [
+        body('username').isString().isLength({ min: 3 }).withMessage('Username must be at least 3 characters'),
+        body('email').isEmail().withMessage('A valid email is required'),
+        body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
+    ],
+    async (req, res) => {
     try{
         const {username, email, password} = req.body;
+
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ message: errors.array()[0].msg });
+        }
 
         //if user didn't type any field it shows to fill instead of crash 
         if (!username || !email || !password) {
