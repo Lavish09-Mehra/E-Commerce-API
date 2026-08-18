@@ -2,9 +2,10 @@ import express from 'express';
 
 import { Stock } from '../Database/ecomm.js';
 import { Register } from '../Database/users.js';
-import { VerifyToken } from '../Middleware/auth.js';
+import { VerifyToken, requireRole } from '../Middleware/auth.js';
 
 const router = express.Router();
+const requireAdmin = requireRole('admin');
 
 router.get('/api/health', (req, res) => {
     res.status(200).json({
@@ -13,44 +14,49 @@ router.get('/api/health', (req, res) => {
     });
 });
 
-router.post('/api/store', VerifyToken ,async(req, res) => {
-    try{
-    const { productName, description, category, 
-        price, quantity, InStock } = req.body 
-    
-    const stock = new Stock({
-        user: req.user.id,
-        productName, description, category,
-        price, quantity, InStock
-    })
-    await stock.save();
-    res.json({
-        message: 'Successfully filled the inventory..'
-        })
+router.post('/api/store', VerifyToken, requireAdmin, async (req, res) => {
+    try {
+        const { productName, description, category, price, quantity, InStock } = req.body;
+
+        if (!productName || !description || !category || price == null || quantity == null) {
+            return res.status(400).json({ message: 'All required fields must be provided' });
+        }
+
+        const stock = new Stock({
+            user: req.user.id,
+            productName, description, category,
+            price, quantity, InStock
+        });
+        await stock.save();
+        res.status(201).json({
+            message: 'Successfully filled the inventory..',
+            product: stock
+        });
     }
-    catch(err){
+    catch (err) {
         res.status(500).json({
-            message: 'oops.. something went wrong'
+            message: 'oops.. something went wrong',
+            error: err.message
         });
     }
 });
 
-router.get('/api/explore', VerifyToken ,async(req, res) => {
-    try{
-        const stock = await Stock.find().sort({createdAt: -1});
+router.get('/api/explore', VerifyToken, async (req, res) => {
+    try {
+        const stock = await Stock.find().sort({ createdAt: -1 });
         res.json(stock);
     }
-    catch(err){
+    catch (err) {
         res.status(404).json({ message: 'Aww.. Nothing found', error: err.message });
     }
 });
 
-router.get('/api/explore/:productCategory', VerifyToken ,async(req, res) => {
-    try{
+router.get('/api/explore/:productCategory', VerifyToken, async (req, res) => {
+    try {
         const productCategory = req.params.productCategory;
         const items = await Stock.find({ category: productCategory });
 
-        if(!items.length){
+        if (!items.length) {
             return res.status(404).json({
                 message: `${productCategory} Not found`
             });
@@ -60,7 +66,7 @@ router.get('/api/explore/:productCategory', VerifyToken ,async(req, res) => {
             items
         });
     }
-    catch(err){
+    catch (err) {
         res.status(404).json({
             message: 'oops.. Not found',
             error: err.message
@@ -68,19 +74,77 @@ router.get('/api/explore/:productCategory', VerifyToken ,async(req, res) => {
     }
 });
 
-router.get('/api/profile/:userid', VerifyToken ,async(req, res) => {
-    try{
+router.get('/api/products/:productId', VerifyToken, async (req, res) => {
+    try {
+        const product = await Stock.findById(req.params.productId);
+
+        if (!product) {
+            return res.status(404).json({
+                message: 'Product not found'
+            });
+        }
+        return res.status(200).json({ product });
+    }
+    catch (err) {
+        res.status(404).json({
+            message: 'oops.. Not found',
+            error: err.message
+        });
+    }
+});
+
+router.put('/api/products/:productId', VerifyToken, requireAdmin, async (req, res) => {
+    try {
+        const { productName, description, category, price, quantity, InStock } = req.body;
+        const product = await Stock.findByIdAndUpdate(
+            req.params.productId,
+            { productName, description, category, price, quantity, InStock },
+            { new: true, runValidators: true }
+        );
+
+        if (!product) {
+            return res.status(404).json({ message: 'Product not found' });
+        }
+        return res.status(200).json({ message: 'Product updated', product });
+    }
+    catch (err) {
+        res.status(400).json({
+            message: 'oops.. Update failed',
+            error: err.message
+        });
+    }
+});
+
+router.delete('/api/products/:productId', VerifyToken, requireAdmin, async (req, res) => {
+    try {
+        const product = await Stock.findByIdAndDelete(req.params.productId);
+
+        if (!product) {
+            return res.status(404).json({ message: 'Product not found' });
+        }
+        return res.status(200).json({ message: 'Product deleted' });
+    }
+    catch (err) {
+        res.status(400).json({
+            message: 'oops.. Delete failed',
+            error: err.message
+        });
+    }
+});
+
+router.get('/api/profile/:userid', VerifyToken, async (req, res) => {
+    try {
         const userId = req.params.userid;
         const profile = await Register.findById(userId);
 
-        if(!profile){
+        if (!profile) {
             return res.status(404).json({
                 message: `User ${userId} not found`
             });
         }
         return res.status(200).json({ profile });
     }
-    catch(err){
+    catch (err) {
         res.status(404).json({
             message: 'oops.. Not found',
             error: err.message
